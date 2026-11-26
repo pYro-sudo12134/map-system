@@ -20,7 +20,12 @@ class RAGService:
             threshold=self.config.similarity_threshold,
         )
 
-        if similar and similar.get("score", 0) >= self.config.similarity_threshold:
+        if (
+            similar
+            and similar.get("text") == request.text
+            and similar.get("language") == request.language
+            and similar.get("score", 0) >= self.config.similarity_threshold
+        ):
             logger.info(
                 f"Found similar query. Score: {similar['score']}, "
                 f"Language: {request.language}"

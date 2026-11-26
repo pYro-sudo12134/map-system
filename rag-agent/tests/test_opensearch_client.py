@@ -155,6 +155,10 @@ class TestOpenSearchClient:
 
             assert result is not None
             assert result["score"] == 0.95
+            query = os_client.client.search.call_args.kwargs["body"]["query"]["bool"]
+            assert query["filter"] == [{"term": {"language": "en"}}]
+            assert len(query["must"]) == 1
+            assert "knn" in query["must"][0]
 
     def test_save_query_success(self, os_client):
         stored = StoredQuery(

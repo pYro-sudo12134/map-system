@@ -86,7 +86,9 @@ class OpenSearchClient:
                                     "k": 5
                                 }
                             }
-                        },
+                        }
+                    ],
+                    "filter": [
                         {
                             "term": {"language": language}
                         }

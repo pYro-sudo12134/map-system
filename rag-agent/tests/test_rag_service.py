@@ -19,6 +19,8 @@ class TestRAGService:
     async def test_process_uses_cache_when_similar_found(self, service, sample_rag_request):
         similar_query = {
             "score": 0.92,
+            "text": sample_rag_request.text,
+            "language": sample_rag_request.language,
             "parsed_query": {
                 "query_type": "proximity",
                 "params": {"location_ref": "city center", "radius_km": 5}
@@ -63,6 +65,8 @@ class TestRAGService:
     async def test_process_uses_cache_with_language_filter(self, service, sample_rag_request_ru):
         similar_query = {
             "score": 0.88,
+            "text": sample_rag_request_ru.text,
+            "language": sample_rag_request_ru.language,
             "parsed_query": {
                 "query_type": "proximity",
                 "params": {"location_ref": "центр", "radius_km": 3}
@@ -80,6 +84,8 @@ class TestRAGService:
     async def test_process_low_score_not_used(self, service, sample_rag_request):
         similar_query = {
             "score": 0.75,
+            "text": sample_rag_request.text,
+            "language": sample_rag_request.language,
             "parsed_query": {"query_type": "proximity", "params": {}}
         }
         expected_result = QueryParams(
@@ -104,6 +110,8 @@ class TestRAGService:
 
         os_client.find_similar.return_value = {
             "score": 0.8,
+            "text": sample_rag_request.text,
+            "language": sample_rag_request.language,
             "parsed_query": {"query_type": "nearest", "params": {"poi_type": "cafe"}},
         }
         service = RAGService(config=config, os_client_=os_client, llm_client_=llm_client)
@@ -112,3 +120,20 @@ class TestRAGService:
 
         assert result.query_type == QueryType.NEAREST
         llm_client.process.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_process_reparses_different_text_even_with_high_score(self, service, sample_rag_request):
+        service.os_client.find_similar.return_value = {
+            "score": 0.99,
+            "text": "how to get from station to airport",
+            "language": sample_rag_request.language,
+            "parsed_query": {
+                "query_type": "shortest_path",
+                "params": {"from_ref": "station", "to_ref": "airport"},
+            },
+        }
+        expected = QueryParams(query_type=QueryType.PROXIMITY, params={"radius_km": 3})
+        service.llm_client.process.return_value = expected
+
+        assert await service.process(sample_rag_request) == expected
+        service.llm_client.process.assert_awaited_once_with(sample_rag_request.text)
