@@ -43,8 +43,17 @@ for($i=0;$i -lt 35 -and $ids.Count -gt 0;$i++){
    throw "Request failed: $($submitted[$id])"
   }
   # Проверяем содержимое ответа. Одного статуса completed недостаточно.
-  if($submitted[$id] -eq $queries[0] -and $result.result[0].Keys -notcontains 'path'){
-   throw 'Expected a route with a path'
+  if($submitted[$id] -eq $queries[0]){
+   $record = $result.result[0]
+   $pathIndex = [array]::IndexOf($record.Keys, 'path')
+   $distanceIndex = [array]::IndexOf($record.Keys, 'total_distance')
+   if($pathIndex -lt 0 -or $distanceIndex -lt 0){
+    throw 'Expected path and total_distance in the route'
+   }
+   if(($record.Values[$pathIndex] -join ' -> ') -ne 'station -> city center -> airport' -or
+      [math]::Abs([double]$record.Values[$distanceIndex] - 40.4) -gt 0.000001){
+    throw 'Expected station -> city center -> airport with total distance 40.4'
+   }
   }
   if($submitted[$id] -eq $queries[1] -and $result.result.hits.hits._id -notcontains 'demo-fuel'){
    throw 'Expected Demo Fuel in the proximity results'

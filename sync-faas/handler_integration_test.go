@@ -69,6 +69,12 @@ func setupSyncInfra(t *testing.T) (neo4j.DriverWithContext, *oscontainer.OpenSea
 	neo4jC, err := neo4jcontainer.Run(ctx,
 		"neo4j:5.16",
 		neo4jcontainer.WithAdminPassword("testpass"),
+		testcontainers.WithWaitStrategyAndDeadline(180*time.Second, wait.ForLog("Started.").WithStartupTimeout(180*time.Second)),
+		testcontainers.WithEnv(map[string]string{
+			"NEO4J_PLUGINS": `["graph-data-science"]`,
+			"NEO4J_dbms_security_procedures_unrestricted": "gds.*",
+			"NEO4J_dbms_security_procedures_allowlist":    "gds.*",
+		}),
 	)
 	if err != nil {
 		t.Fatalf("start neo4j: %v", err)
@@ -198,6 +204,38 @@ func TestSyncFaaS_ConsumesFullSyncAndDeletes(t *testing.T) {
 
 	time.Sleep(2 * time.Second)
 	receiveUntilEmpty(t, ctx, sqsCl, qURL, 5*time.Second)
+
+	assertRoadCount := func(want int64) {
+		t.Helper()
+		result, err := sess.Run(ctx, "CALL gds.graph.list('map-roads') YIELD relationshipCount RETURN relationshipCount", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := result.Single(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := record.Values[0]; got != want {
+			t.Fatalf("projected relationships: got %v, want %d", got, want)
+		}
+	}
+	assertRoadCount(2)
+
+	result, err := sess.Run(ctx, `
+		MATCH (a:Node {id: 'n1'}), (b:Node {id: 'n2'})
+		CREATE (b)-[:ROAD {id: 'e2', distance: 20.0}]->(a)
+	`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := result.Consume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	response, err := Handle(ctx, []byte(`{"sync_type":"edges","edge_ids":["e2"]}`))
+	if err != nil || response != `{"status":"synced"}` {
+		t.Fatalf("sync edges: %s, err: %v", response, err)
+	}
+	assertRoadCount(4)
 
 	for _, idx := range []string{"nodes", "edges"} {
 		refreshRes, err := testOSClient.Indices.Refresh(

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync"
 	"sync/atomic"
 
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
@@ -39,11 +40,12 @@ type Edge struct {
 }
 
 var (
-	neo4jDriver    neo4j.DriverWithContext
-	osClient       *opensearch.Client
-	nodesIndex     string
-	edgesIndex     string
-	indicesEnsured atomic.Bool
+	neo4jDriver      neo4j.DriverWithContext
+	osClient         *opensearch.Client
+	nodesIndex       string
+	edgesIndex       string
+	indicesEnsured   atomic.Bool
+	roadGraphRefresh sync.Mutex
 )
 
 func SetNeo4jDriver(d neo4j.DriverWithContext) { neo4jDriver = d }
@@ -211,6 +213,9 @@ func Handle(ctx context.Context, req []byte) (string, error) {
 		}), nil
 	}
 
+	if syncErr == nil {
+		syncErr = refreshRoadGraph(ctx)
+	}
 	if syncErr != nil {
 		log.Printf("%s sync failed: %v", request.SyncType, syncErr)
 		return jsonString(map[string]interface{}{
@@ -220,6 +225,28 @@ func Handle(ctx context.Context, req []byte) (string, error) {
 	}
 
 	return jsonString(map[string]interface{}{"status": "synced"}), nil
+}
+
+func refreshRoadGraph(ctx context.Context) error {
+	roadGraphRefresh.Lock()
+	defer roadGraphRefresh.Unlock()
+
+	session := neo4jDriver.NewSession(ctx, neo4j.SessionConfig{AccessMode: neo4j.AccessModeWrite})
+	defer session.Close(ctx)
+	params := map[string]interface{}{"graph": "map-roads"}
+	for _, query := range []string{
+		"CALL gds.graph.drop($graph, false)",
+		"WITH $graph AS graph WHERE EXISTS { MATCH ()-[:ROAD]->() } CALL gds.graph.project(graph, '*', {ROAD: {orientation: 'UNDIRECTED'}}) YIELD graphName RETURN graphName",
+	} {
+		result, err := session.Run(ctx, query, params)
+		if err == nil {
+			_, err = result.Consume(ctx)
+		}
+		if err != nil {
+			return fmt.Errorf("refresh GDS road projection: %w", err)
+		}
+	}
+	return nil
 }
 
 func jsonString(v interface{}) string {

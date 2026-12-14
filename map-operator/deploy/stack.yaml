@@ -8,7 +8,7 @@ functions:
   faas-m:
     lang: dockerfile
     handler: ../../map-faas
-    image: pyrodocker1/faas-m:latest
+    image: pyrodocker1/faas-m:gds-20261214
 #    serviceAccount: map-operator-sa
     platform: linux/amd64
     environment:

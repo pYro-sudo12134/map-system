@@ -83,6 +83,30 @@ kubectl -n openfaas-fn get pods
 
 Дождитесь, пока поды обеих функций станут `Running` и `Ready`. `faas-s` читает задания синхронизации из `SQS_SYNC` и копирует узлы и рёбра из Neo4j в OpenSearch. `faas-m` читает запросы из `SQS_GO`, выполняет поиск и отправляет результат в SNS. Роутер получает его через `SQS_RESULTS` и сохраняет в Redis.
 
+### Образы GDS для локального кластера Docker Desktop
+
+Соберите образы из каталогов операторов. `faas-cli build` разрешает путь `handler` относительно рабочего каталога.
+
+```powershell
+Push-Location map-operator/deploy
+faas-cli build -f stack.yaml
+Pop-Location
+Push-Location sync-operator/deploy
+faas-cli build -f stack.yaml
+Pop-Location
+
+cmd.exe /d /c 'docker image save pyrodocker1/faas-m:gds-20261214 pyrodocker1/faas-s:gds-20261214 | docker exec -i desktop-control-plane ctr -n k8s.io images import --platform linux/amd64 -'
+```
+
+После деплоя через gateway сверьте тег и готовность реплик. Для импортированных локально образов установите `imagePullPolicy: IfNotPresent` в контейнерах функций. Если существующий Deployment сохранил `latest`, задайте тег из соответствующего `stack.yaml`.
+
+```powershell
+kubectl -n openfaas-fn set image deployment/faas-m faas-m=pyrodocker1/faas-m:gds-20261214
+kubectl -n openfaas-fn set image deployment/faas-s faas-s=pyrodocker1/faas-s:gds-20261214
+kubectl -n openfaas-fn rollout status deployment/faas-m
+kubectl -n openfaas-fn rollout status deployment/faas-s
+```
+
 ### 3. Загрузить данные и выполнить запросы
 
 [seed.cypher](seed.cypher) добавляет четыре учебные точки и три дороги. Идентификаторы с префиксом `demo-` и операция `MERGE` позволяют запускать файл повторно. Координаты нужны для поиска в радиусе, длины дорог заданы вручную для демонстрации. Веса `distance` суммируются для найденного пути, а сам запрос Neo4j выбирает путь с минимальным числом рёбер.

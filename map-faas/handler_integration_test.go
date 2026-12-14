@@ -14,10 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/neo4j/neo4j-go-driver/v5/neo4j"
-	"github.com/opensearch-project/opensearch-go/v2"
 	"github.com/testcontainers/testcontainers-go"
-	neo4jcontainer "github.com/testcontainers/testcontainers-go/modules/neo4j"
-	oscontainer "github.com/testcontainers/testcontainers-go/modules/opensearch"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
@@ -137,113 +134,82 @@ func receiveSNSMessage(t *testing.T, ctx context.Context, ls *localstackEnv, tim
 	return ""
 }
 
-func setupNeo4jOnly(t *testing.T, ctx context.Context) (neo4j.DriverWithContext, func()) {
-	neo4jC, err := neo4jcontainer.Run(ctx,
-		"neo4j:5.16",
-		neo4jcontainer.WithAdminPassword("testpass"),
-	)
+func runNeo4jWithGDS(t *testing.T, ctx context.Context) (neo4j.DriverWithContext, func()) {
+	t.Helper()
+
+	req := testcontainers.ContainerRequest{
+		Image:        "neo4j:5.16",
+		ExposedPorts: []string{"7687/tcp", "7474/tcp"},
+		Env: map[string]string{
+			"NEO4J_AUTH":    "neo4j/testpass",
+			"NEO4J_PLUGINS": `["graph-data-science"]`,
+			"NEO4J_dbms_security_procedures_unrestricted": "gds.*",
+			"NEO4J_dbms_security_procedures_allowlist":    "gds.*",
+		},
+		WaitingFor: wait.ForLog("Started.").
+			WithStartupTimeout(180 * time.Second),
+	}
+	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: req,
+		Started:          true,
+	})
+	if c != nil {
+		t.Cleanup(func() { _ = c.Terminate(ctx) })
+	}
 	if err != nil {
 		t.Fatalf("start neo4j: %v", err)
 	}
 
-	uri, err := neo4jC.BoltUrl(ctx)
+	host, err := c.Host(ctx)
 	if err != nil {
-		t.Fatalf("neo4j uri: %v", err)
+		t.Fatalf("neo4j host: %v", err)
 	}
+	port, err := c.MappedPort(ctx, "7687")
+	if err != nil {
+		t.Fatalf("neo4j port: %v", err)
+	}
+	uri := fmt.Sprintf("bolt://%s:%s", host, port.Port())
 
 	driver, err := neo4j.NewDriverWithContext(uri, neo4j.BasicAuth("neo4j", "testpass", ""))
 	if err != nil {
 		t.Fatalf("neo4j driver: %v", err)
 	}
 
-	for i := 0; i < 30; i++ {
+	for i := 0; i < 60; i++ {
 		sess := driver.NewSession(ctx, neo4j.SessionConfig{AccessMode: neo4j.AccessModeWrite})
-		_, err = sess.Run(ctx, "RETURN 1", nil)
+		var result neo4j.ResultWithContext
+		result, err = sess.Run(ctx, "RETURN gds.version()", nil)
+		if err == nil {
+			_, err = result.Single(ctx)
+		}
 		_ = sess.Close(ctx)
 		if err == nil {
 			break
 		}
 		time.Sleep(2 * time.Second)
 	}
+	if err != nil {
+		t.Fatalf("Neo4j GDS unavailable: %v", err)
+	}
 
 	cleanup := func() {
 		_ = driver.Close(ctx)
-		_ = neo4jC.Terminate(ctx)
 	}
 	return driver, cleanup
 }
 
-func setupTestInfra(t *testing.T) (neo4j.DriverWithContext, *oscontainer.OpenSearchContainer, *localstackEnv, context.Context, func()) {
-	ctx := context.Background()
-
-	neo4jC, err := neo4jcontainer.Run(ctx,
-		"neo4j:5.16",
-		neo4jcontainer.WithAdminPassword("testpass"),
-	)
-	if err != nil {
-		t.Fatalf("start neo4j: %v", err)
-	}
-
-	uri, err := neo4jC.BoltUrl(ctx)
-	if err != nil {
-		t.Fatalf("neo4j uri: %v", err)
-	}
-
-	driver, err := neo4j.NewDriverWithContext(uri, neo4j.BasicAuth("neo4j", "testpass", ""))
-	if err != nil {
-		t.Fatalf("neo4j driver: %v", err)
-	}
-
-	for i := 0; i < 30; i++ {
-		sess := driver.NewSession(ctx, neo4j.SessionConfig{AccessMode: neo4j.AccessModeWrite})
-		_, err = sess.Run(ctx, "RETURN 1", nil)
-		_ = sess.Close(ctx)
-		if err == nil {
-			break
-		}
-		time.Sleep(2 * time.Second)
-	}
-
-	osC, err := oscontainer.Run(ctx, "opensearchproject/opensearch:2.11.0")
-	if err != nil {
-		t.Fatalf("start opensearch: %v", err)
-	}
-
-	ls, stopLS := startLocalStack(t, ctx)
-
-	cleanup := func() {
-		stopLS()
-		_ = driver.Close(ctx)
-		_ = neo4jC.Terminate(ctx)
-		_ = osC.Terminate(ctx)
-	}
-
-	return driver, osC, ls, ctx, cleanup
-}
-
-func createOSClient(t *testing.T, c *oscontainer.OpenSearchContainer) *opensearch.Client {
-	addr, err := c.Address(context.Background())
-	if err != nil {
-		addr = "http://localhost:9200"
-	}
-	client, err := opensearch.NewClient(opensearch.Config{
-		Addresses: []string{addr},
-		Username:  "admin",
-		Password:  "admin",
-	})
-	if err != nil {
-		t.Fatalf("os client: %v", err)
-	}
-	return client
+func setupNeo4jOnly(t *testing.T, ctx context.Context) (neo4j.DriverWithContext, func()) {
+	return runNeo4jWithGDS(t, ctx)
 }
 
 func TestMapFaaS_ShortestPath(t *testing.T) {
-	driver, osC, ls, ctx, cleanup := setupTestInfra(t)
-	defer cleanup()
+	ctx := context.Background()
+	driver, stopNeo4j := runNeo4jWithGDS(t, ctx)
+	defer stopNeo4j()
+	ls, stopLS := startLocalStack(t, ctx)
+	defer stopLS()
 
-	SetOSClient(createOSClient(t, osC))
 	SetNeo4jDriver(driver)
-	SetNodesIndex("nodes")
 	SetSNSClient(ls.SNSClient)
 	SetSNSTopicARN(ls.TopicARN)
 
@@ -253,7 +219,10 @@ func TestMapFaaS_ShortestPath(t *testing.T) {
 	_, err := sess.Run(ctx, `
 		CREATE (a:Node {name: 'A', lat: 0, lon: 0, type: 'node'}),
 		       (b:Node {name: 'B', lat: 1, lon: 1, type: 'node'}),
-		       (a)-[:ROAD {distance: 10, road_type: 'city', max_speed: 50, gradient: 0}]->(b)
+		       (c:Node {name: 'C'}),
+		       (b)-[:ROAD {distance: 10, road_type: 'city', max_speed: 50, gradient: 0}]->(a),
+		       (a)-[:ROAD {distance: 1}]->(c),
+		       (c)-[:ROAD {distance: 1}]->(b)
 	`, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -297,8 +266,29 @@ func TestMapFaaS_ShortestPath(t *testing.T) {
 	if published.RequestID != "test-1" {
 		t.Fatalf("SNS request_id: want test-1, got %q", published.RequestID)
 	}
-	if len(published.Result) == 0 {
-		t.Fatal("SNS result payload is empty")
+	var routes []struct {
+		Keys   []string          `json:"Keys"`
+		Values []json.RawMessage `json:"Values"`
+	}
+	if err := json.Unmarshal(published.Result, &routes); err != nil {
+		t.Fatalf("bad SNS route payload: %v", err)
+	}
+	if len(routes) != 1 || fmt.Sprint(routes[0].Keys) != "[path total_distance]" ||
+		len(routes[0].Values) != 2 || string(routes[0].Values[0]) != `["A","B"]` ||
+		string(routes[0].Values[1]) != "10" {
+		t.Fatalf("unexpected shortest path result: %s", published.Result)
+	}
+
+	deleted, err := sess.Run(ctx, "MATCH ()-[road:ROAD]->() DELETE road", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deleted.Consume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	records, err := shortestPath(ctx, sess, map[string]interface{}{"from_ref": "A", "to_ref": "B"})
+	if err != nil || len(records) != 0 {
+		t.Fatalf("expected an empty route result after deleting roads, got %v, err: %v", records, err)
 	}
 }
 

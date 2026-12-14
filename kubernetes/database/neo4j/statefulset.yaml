@@ -68,7 +68,7 @@ spec:
                   name: neo4j-secret
                   key: NEO4J_AUTH
             - name: NEO4J_PLUGINS
-              value: '["apoc"]'
+              value: '["apoc", "graph-data-science"]'
             - name: NEO4J_dbms_memory_pagecache_size
               value: "512M"
             - name: NEO4J_dbms_memory_heap_initial__size
@@ -76,9 +76,9 @@ spec:
             - name: NEO4J_dbms_memory_heap_max__size
               value: "1G"
             - name: NEO4J_dbms_security_procedures_unrestricted
-              value: "apoc.*"
+              value: "apoc.*,gds.*"
             - name: NEO4J_dbms_security_procedures_allowlist
-              value: "apoc.*"
+              value: "apoc.*,gds.*"
             - name: NEO4J_server_config_strict__validation_enabled
               value: "false"
           volumeMounts:

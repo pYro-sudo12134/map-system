@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -422,25 +424,7 @@ func executeNeo4jQuery(ctx context.Context, queryType string, params map[string]
 
 	switch queryType {
 	case "shortest_path":
-		fromRef, ok := params["from_ref"].(string)
-		if !ok {
-			return nil, fmt.Errorf("missing from_ref in params")
-		}
-		toRef, ok := params["to_ref"].(string)
-		if !ok {
-			return nil, fmt.Errorf("missing to_ref in params")
-		}
-
-		cypher = `
-			MATCH (start:Node {name: $from_ref})
-			MATCH (end:Node {name: $to_ref})
-			MATCH path = shortestPath((start)-[:ROAD*]-(end))
-			RETURN 
-				[n in nodes(path) | n.name] as path,
-				reduce(total = 0, r in relationships(path) | total + r.distance) as total_distance
-		`
-		params["from_ref"] = fromRef
-		params["to_ref"] = toRef
+		return shortestPath(ctx, session, params)
 
 	case "route_details":
 		routeRef, ok := params["route_ref"].(string)
@@ -471,6 +455,91 @@ func executeNeo4jQuery(ctx context.Context, queryType string, params map[string]
 	}
 
 	return records, nil
+}
+
+const roadGraph = "map-roads"
+
+// The original Cypher query minimized hops and summed the selected roads' distances.
+const shortestPathQuery = `
+	MATCH (start:Node {name: $from_ref}), (destination:Node {name: $to_ref})
+	CALL gds.shortestPath.dijkstra.stream($graph, {
+		sourceNode: id(start), targetNode: id(destination)
+	})
+	YIELD nodeIds
+	WITH [nodeId IN nodeIds | gds.util.asNode(nodeId)] AS route
+	WITH route, [i IN range(0, size(route) - 2) | head(COLLECT {
+		WITH route[i] AS a, route[i + 1] AS b
+		MATCH (a)-[road:ROAD]-(b)
+		RETURN road.distance ORDER BY id(road) LIMIT 1
+	})] AS distances
+	RETURN [n IN route | n.name] AS path,
+		reduce(total = 0, distance IN distances | total + distance) AS total_distance
+`
+
+func shortestPath(ctx context.Context, session neo4j.SessionWithContext, params map[string]interface{}) ([]*neo4j.Record, error) {
+	from, ok := params["from_ref"].(string)
+	if !ok {
+		return nil, fmt.Errorf("missing from_ref in params")
+	}
+	to, ok := params["to_ref"].(string)
+	if !ok {
+		return nil, fmt.Errorf("missing to_ref in params")
+	}
+
+	queryParams := map[string]interface{}{"from_ref": from, "to_ref": to, "graph": roadGraph}
+	result, err := session.Run(ctx, "CALL gds.graph.exists($graph) YIELD exists RETURN exists", queryParams)
+	if err != nil {
+		return nil, err
+	}
+	record, err := result.Single(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if record.Values[0] == true {
+		records, err := collectPathRecords(ctx, session, shortestPathQuery, queryParams)
+		if err == nil {
+			return records, nil
+		}
+		// A concurrent sync can drop the projection after the existence check.
+		if ctx.Err() != nil {
+			return nil, err
+		}
+	}
+
+	// The catalog is empty after a Neo4j restart or before the first sync.
+	// A private projection cannot be dropped by a concurrent synchronization.
+	queryParams["graph"] = roadGraph + "-" + rand.Text()
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := runGraphCommand(cleanupCtx, session, "CALL gds.graph.drop($graph, false)", queryParams); err != nil {
+			log.Printf("Drop temporary road projection: %v", err)
+		}
+	}()
+	return collectPathRecords(ctx, session, `
+		WITH $graph AS graph
+		WHERE EXISTS { MATCH ()-[:ROAD]->() }
+		CALL gds.graph.project($graph, '*', {ROAD: {orientation: 'UNDIRECTED'}})
+		YIELD graphName
+		WITH graphName
+	`+shortestPathQuery, queryParams)
+}
+
+func collectPathRecords(ctx context.Context, session neo4j.SessionWithContext, query string, params map[string]interface{}) ([]*neo4j.Record, error) {
+	result, err := session.Run(ctx, query, params)
+	if err != nil {
+		return nil, err
+	}
+	return result.Collect(ctx)
+}
+
+func runGraphCommand(ctx context.Context, session neo4j.SessionWithContext, query string, params map[string]interface{}) error {
+	result, err := session.Run(ctx, query, params)
+	if err != nil {
+		return err
+	}
+	_, err = result.Consume(ctx)
+	return err
 }
 
 func buildFilterQuery(params map[string]interface{}) string {

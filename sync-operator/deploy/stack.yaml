@@ -8,7 +8,7 @@ functions:
   faas-s:
     lang: dockerfile
     handler: ../../sync-faas
-    image: pyrodocker1/faas-s:latest
+    image: pyrodocker1/faas-s:gds-20261214
 #    serviceAccount: sync-operator-sa
     environment:
       NEO4J_URI: bolt://host.docker.internal:7687
