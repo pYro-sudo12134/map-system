@@ -2,6 +2,7 @@ import logging
 import asyncio
 import signal
 import sys
+from prometheus_client import start_http_server
 
 from .config import settings
 from .models import StoredQuery
@@ -111,6 +112,7 @@ class RAGAgent:
         logger.info("RAG Agent stopped")
 
 async def main():
+    start_http_server(9102)
     agent = RAGAgent()
     await agent.run()
 

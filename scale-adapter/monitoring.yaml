@@ -1,0 +1,59 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: scale-adapter
+  namespace: monitoring
+  labels: { release: prometheus }
+spec:
+  selector:
+    matchLabels: { app: scale-adapter }
+  namespaceSelector:
+    matchNames: [ism-system]
+  endpoints:
+    - port: http
+      interval: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: scaling-workers
+  namespace: monitoring
+  labels: { release: prometheus }
+spec:
+  namespaceSelector:
+    matchNames: [openfaas-fn]
+  selector:
+    matchExpressions:
+      - key: faas_function
+        operator: In
+        values: [faas-m, faas-s]
+  podMetricsEndpoints:
+    - portNumber: 8080
+      interval: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_ip]
+          targetLabel: __address__
+          replacement: "$1:9091"
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: showcase-rag
+  namespace: monitoring
+  labels: { release: prometheus }
+spec:
+  scrapeInterval: 10s
+  staticConfigs:
+    - targets: ["host.docker.internal:9102"]
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: showcase-router
+  namespace: monitoring
+  labels: { release: prometheus }
+spec:
+  metricsPath: /actuator/prometheus
+  scrapeInterval: 10s
+  staticConfigs:
+    - targets: ["host.docker.internal:8091"]

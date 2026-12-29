@@ -38,6 +38,8 @@ metadata:
   namespace: ism-system
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels: { app: scale-adapter }
   template:
@@ -51,11 +53,23 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: adapter
-          image: pyrodocker1/scale-adapter:0.1
+          image: pyrodocker1/scale-adapter:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
           env:
+            - name: SCALE_MODE
+              value: shadow
+            - name: PROMETHEUS_URL
+              value: http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+            - name: MAP_PERFORMANCE_WEIGHT
+              value: "1"
+            - name: MAP_SAVINGS_WEIGHT
+              value: "1"
+            - name: SYNC_PERFORMANCE_WEIGHT
+              value: "1"
+            - name: SYNC_SAVINGS_WEIGHT
+              value: "1"
             - name: TARGET_NAMESPACE
               value: openfaas-fn
           securityContext:
@@ -64,7 +78,7 @@ spec:
             readOnlyRootFilesystem: true
           resources:
             requests: { memory: "64Mi", cpu: "50m" }
-            limits: { memory: "128Mi", cpu: "200m" }
+            limits: { memory: "256Mi", cpu: "200m" }
           livenessProbe:
             httpGet: { path: /healthz, port: 8080 }
             initialDelaySeconds: 10
@@ -77,6 +91,7 @@ kind: Service
 metadata:
   name: scale-adapter
   namespace: ism-system
+  labels: { app: scale-adapter }
 spec:
   selector: { app: scale-adapter }
   ports:

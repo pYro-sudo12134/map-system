@@ -109,7 +109,7 @@ kubectl -n openfaas-fn rollout status deployment/faas-s
 
 ### 3. Загрузить данные и выполнить запросы
 
-[seed.cypher](seed.cypher) добавляет четыре учебные точки и три дороги. Идентификаторы с префиксом `demo-` и операция `MERGE` позволяют запускать файл повторно. Координаты нужны для поиска в радиусе, длины дорог заданы вручную для демонстрации. Веса `distance` суммируются для найденного пути, а сам запрос Neo4j выбирает путь с минимальным числом рёбер.
+[seed.cypher](seed.cypher) загружает восемь учебных точек и девять дорог. Идентификаторы с префиксом `demo-` и операция `MERGE` позволяют повторять загрузку без дублей. Координаты используются для геопоиска. GDS выбирает путь с минимальным числом рёбер, а `total_distance` суммирует длины дорог маршрута в километрах.
 
 ```powershell
 Get-Content -Raw demo/seed.cypher | docker compose -f docker-compose-showcase.yaml exec -T neo4j sh -c 'export NEO4J_USERNAME=${NEO4J_AUTH%/*} NEO4J_PASSWORD=${NEO4J_AUTH#*/}; exec cypher-shell'
@@ -119,6 +119,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File demo/run.ps1
 | Запрос | Ожидаемый результат |
 | --- | --- |
 | `how to get from station to airport` | `station → city center → airport`, суммарная длина `40.4` |
+| `how to get from history museum to university` | `history museum → riverside park → university`, **11,2 км** |
+| `how to get from riverside park to airport` | `riverside park → cargo terminal → airport`, **34 км** |
+| `how to get from airport to station` | `airport → city center → station`, **40,4 км** |
 | `routes near city center within 3 km` | Три точки, среди них заправка `Demo Fuel` |
 
 Скрипт сначала вызывает `POST /api/v1/admin/sync/full`. Ответ `full_sync_started` означает, что задание поставлено в очередь. Затем скрипт отправляет оба запроса на `POST /api/v1/route` и опрашивает `GET /api/v1/result/{requestId}`. На свежем стенде индексация и поиск могут пересечься по времени. Если первый геопоиск завершится раньше индексации, дождитесь появления данных в OpenSearch и повторите прогон.

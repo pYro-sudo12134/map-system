@@ -40,25 +40,34 @@ func NewSQSReader(cfg aws.Config, queueURL, endpoint string) *SQSReader {
 }
 
 func (r *SQSReader) GetQueueLength(ctx context.Context) (int32, error) {
+	visible, _, err := r.GetQueueDepth(ctx)
+	return visible, err
+}
+
+func (r *SQSReader) GetQueueDepth(ctx context.Context) (int32, int32, error) {
 	input := &sqs.GetQueueAttributesInput{
 		QueueUrl:       aws.String(r.queueURL),
-		AttributeNames: []types.QueueAttributeName{types.QueueAttributeNameApproximateNumberOfMessages},
+		AttributeNames: []types.QueueAttributeName{types.QueueAttributeNameApproximateNumberOfMessages, types.QueueAttributeNameApproximateNumberOfMessagesNotVisible},
 	}
 
 	result, err := r.client.GetQueueAttributes(ctx, input)
 	if err != nil {
-		return 0, fmt.Errorf("get queue attributes: %w", err)
+		return 0, 0, fmt.Errorf("get queue attributes: %w", err)
 	}
 
 	lengthStr, ok := result.Attributes[string(types.QueueAttributeNameApproximateNumberOfMessages)]
 	if !ok {
-		return 0, fmt.Errorf("ApproximateNumberOfMessages attribute missing in response")
+		return 0, 0, fmt.Errorf("ApproximateNumberOfMessages attribute missing in response")
 	}
 
 	length, err := strconv.ParseInt(lengthStr, 10, 32)
 	if err != nil {
-		return 0, fmt.Errorf("parse ApproximateNumberOfMessages %q: %w", lengthStr, err)
+		return 0, 0, fmt.Errorf("parse ApproximateNumberOfMessages %q: %w", lengthStr, err)
 	}
 
-	return int32(length), nil
+	inFlight, err := strconv.ParseInt(result.Attributes["ApproximateNumberOfMessagesNotVisible"], 10, 32)
+	if err != nil {
+		return 0, 0, fmt.Errorf("parse ApproximateNumberOfMessagesNotVisible: %w", err)
+	}
+	return int32(length), int32(inFlight), nil
 }

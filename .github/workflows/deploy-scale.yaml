@@ -10,6 +10,16 @@ on:
     paths:
       - 'scale-adapter/**'
   workflow_dispatch:
+    inputs:
+      models_image:
+        description: "Model image with digest (repository@sha256:...)"
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      models_image:
+        type: string
+        required: true
 
 env:
   IMAGE_NAME: scale-adapter
@@ -42,6 +52,9 @@ jobs:
     name: Build and push Docker image
     runs-on: ubuntu-latest
     needs: test
+    if: github.event_name != 'pull_request'
+    env:
+      MODELS_IMAGE: ${{ inputs.models_image || vars.SCALE_MODELS_IMAGE }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -65,9 +78,21 @@ jobs:
             type=sha,prefix=
             type=raw,value=latest,enable=${{ github.ref_name == 'master' }}
 
+      - name: Resolve the model bundle
+        run: |
+          if [[ "$MODELS_IMAGE" == sha256:* ]]; then
+            MODELS_IMAGE="$DOCKER_USERNAME/scale-models@$MODELS_IMAGE"
+          fi
+          if [[ ! "$MODELS_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
+            echo "Set SCALE_MODELS_IMAGE to the published model reference with its digest."
+            exit 1
+          fi
+          echo "MODELS_IMAGE=$MODELS_IMAGE" >> "$GITHUB_ENV"
       - name: Build and push
         uses: docker/build-push-action@v5
         with:
+          build-args: |
+            MODELS_IMAGE=${{ env.MODELS_IMAGE }}
           context: ./${{ env.IMAGE_NAME }}
           file: ./${{ env.IMAGE_NAME }}/Dockerfile
           push: true

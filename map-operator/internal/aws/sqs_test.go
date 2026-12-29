@@ -24,6 +24,7 @@ func newTestReader(t *testing.T, srv *httptest.Server) *SQSReader {
 func serverWithAttributes(t *testing.T, attrs map[string]string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attrs["ApproximateNumberOfMessagesNotVisible"] = "2"
 		body, _ := json.Marshal(map[string]any{"Attributes": attrs})
 		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 		w.WriteHeader(http.StatusOK)
@@ -35,9 +36,12 @@ func TestGetQueueLength_Valid(t *testing.T) {
 	srv := serverWithAttributes(t, map[string]string{"ApproximateNumberOfMessages": "42"})
 	defer srv.Close()
 
-	length, err := newTestReader(t, srv).GetQueueLength(context.Background())
+	length, inFlight, err := newTestReader(t, srv).GetQueueDepth(context.Background())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if inFlight != 2 {
+		t.Fatalf("expected in-flight count 2, got %d", inFlight)
 	}
 	if length != 42 {
 		t.Fatalf("expected 42, got %d", length)

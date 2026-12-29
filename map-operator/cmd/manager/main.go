@@ -19,6 +19,10 @@ import (
 
 type metricsExporter struct{}
 
+func (m *metricsExporter) SetInFlight(queueName string, count int32) {
+	metrics.InFlight.WithLabelValues(queueName).Set(float64(count))
+}
+
 func (m *metricsExporter) SetQueueLength(queueName string, length int32) {
 	metrics.SetQueueLength(queueName, length)
 }

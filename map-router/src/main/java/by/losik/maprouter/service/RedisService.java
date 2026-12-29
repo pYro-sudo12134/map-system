@@ -1,6 +1,7 @@
 package by.losik.maprouter.service;
 
 import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import java.util.UUID;
 public class RedisService {
 
     private final RedisTemplate<String, Object> redisTemplate;
+    private final MeterRegistry registry;
     private static final Duration TTL = Duration.ofHours(1);
 
     public String generateRequestId() {
@@ -27,7 +29,16 @@ public class RedisService {
     }
 
     public void saveResult(String requestId, Object result) {
+        // Direct SQS requests have no pending API record.
+        Map<String, Object> pending = getResult(requestId);
         saveStatus(requestId, "completed", result, null);
+        if (pending != null && "pending".equals(pending.get("status"))
+                && pending.get("timestamp") instanceof Number started) {
+            long millis = System.currentTimeMillis() - started.longValue();
+            if (millis >= 0) {
+                registry.timer("route.end.to.end").record(Duration.ofMillis(millis));
+            }
+        }
     }
 
     public void saveError(String requestId, String error) {

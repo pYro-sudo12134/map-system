@@ -119,6 +119,8 @@ services:
               capabilities: [gpu]
 
   rag-agent:
+    ports:
+      - "${RAG_METRICS_PORT:-9102}:9102"
     build:
       context: ./rag-agent
       dockerfile: Dockerfile

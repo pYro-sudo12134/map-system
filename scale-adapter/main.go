@@ -7,8 +7,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -119,6 +122,15 @@ func newHandler(s Scaler, namespace string) http.HandlerFunc {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--check-models" {
+		model, err := loadModel(getenv("MODEL_DIR", "/opt/scale-adapter/models"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		model.close()
+		log.Print("Both ONNX sessions passed the exported validation examples")
+		return
+	}
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		log.Fatalf("in-cluster config: %v", err)
@@ -128,13 +140,29 @@ func main() {
 		log.Fatalf("k8s client: %v", err)
 	}
 	ns := getenv("TARGET_NAMESPACE", "openfaas-fn")
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer cancel()
+	scaler, err := startController(ctx, cs, ns)
+	if err != nil {
+		log.Fatalf("scaling controller: %v", err)
+	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/scale", newHandler(k8sScaler{cs}, ns))
+	mux.HandleFunc("/scale", newHandler(scaler, ns))
+	mux.Handle("/metrics", promhttp.Handler())
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	addr := ":" + getenv("PORT", "8080")
 	log.Printf("scale-adapter listening on %s, namespace=%s", addr, ns)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_ = server.Shutdown(shutdown)
+	}()
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
 }

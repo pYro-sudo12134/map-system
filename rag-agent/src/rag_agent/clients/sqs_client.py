@@ -1,6 +1,7 @@
 import logging
 import json
 import boto3
+from prometheus_client import Counter
 from typing import Optional, Dict, Any
 from botocore.config import Config
 from botocore.exceptions import ClientError
@@ -8,6 +9,7 @@ from ..config import settings
 from ..models import RagRequest, UserLocation
 
 logger = logging.getLogger(__name__)
+sent_jobs = Counter("sqs_jobs_sent", "Acknowledged SQS sends", ["queue_name"]).labels("SQS_GO")
 
 class SQSClient:
     def __init__(self):
@@ -82,6 +84,7 @@ class SQSClient:
                 QueueUrl=self.queue_go_url,
                 MessageBody=json.dumps(message)
             )
+            sent_jobs.inc()
             logger.info(f"Result sent to SQS_GO: {request_id}")
             return response.get('MessageId')
         except ClientError as e:

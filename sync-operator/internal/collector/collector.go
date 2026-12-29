@@ -8,11 +8,12 @@ import (
 )
 
 type QueueReader interface {
-	GetQueueLength(ctx context.Context) (int32, error)
+	GetQueueDepth(ctx context.Context) (int32, int32, error)
 }
 
 type MetricsExporter interface {
 	SetQueueLength(queueName string, length int32)
+	SetInFlight(queueName string, count int32)
 	IncScrapeErrors(queueName string)
 	SetLastScrapeTimestamp(queueName string, timestamp float64)
 }
@@ -79,7 +80,7 @@ func (c *Collector) Wait() {
 }
 
 func (c *Collector) collect(ctx context.Context) {
-	length, err := c.reader.GetQueueLength(ctx)
+	length, inFlight, err := c.reader.GetQueueDepth(ctx)
 
 	if err != nil {
 		c.metrics.IncScrapeErrors(c.config.QueueName)
@@ -88,6 +89,7 @@ func (c *Collector) collect(ctx context.Context) {
 	}
 
 	c.metrics.SetQueueLength(c.config.QueueName, length)
+	c.metrics.SetInFlight(c.config.QueueName, inFlight)
 	c.metrics.SetLastScrapeTimestamp(c.config.QueueName, float64(time.Now().Unix()))
 	log.Printf("Collected queue length: %s = %d", c.config.QueueName, length)
 }

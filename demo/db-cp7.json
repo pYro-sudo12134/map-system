@@ -23,6 +23,360 @@
   "liveNow": false,
   "panels": [
     {
+      "id": 10,
+      "type": "timeseries",
+      "title": "SQS_GO · Решения моделей",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_GO\",stage=\"performance\"}",
+          "legendFormat": "Добавить",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_GO\",stage=\"savings\"}",
+          "legendFormat": "Убрать",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_GO\",stage=\"weighted\"}",
+          "legendFormat": "Разница с весами",
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_GO\",stage=\"delta\"}",
+          "legendFormat": "Шаг до лимитов",
+          "range": true
+        },
+        {
+          "refId": "E",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_GO\",stage=\"applied_delta\"}",
+          "legendFormat": "Шаг с лимитами",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "SQS_GO · Вход и обработка",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(sqs_jobs_sent_total{queue_name=\"SQS_GO\"}[1m]))",
+          "legendFormat": "Поступило в секунду",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(faas_service_seconds_count{queue_name=\"SQS_GO\"}[1m]))",
+          "legendFormat": "Завершено в секунду",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "SQS_GO · Реплики",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_GO\",stage=\"target\"}",
+          "legendFormat": "Цель модели",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "kube_deployment_status_replicas_available{namespace=\"openfaas-fn\",deployment=\"faas-m\"}",
+          "legendFormat": "Доступно",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "kube_deployment_spec_replicas{namespace=\"openfaas-fn\",deployment=\"faas-m\"}",
+          "legendFormat": "Запрошено",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "SQS_SYNC · Решения моделей",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_SYNC\",stage=\"performance\"}",
+          "legendFormat": "Добавить",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_SYNC\",stage=\"savings\"}",
+          "legendFormat": "Убрать",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_SYNC\",stage=\"weighted\"}",
+          "legendFormat": "Разница с весами",
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_SYNC\",stage=\"delta\"}",
+          "legendFormat": "Шаг до лимитов",
+          "range": true
+        },
+        {
+          "refId": "E",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_SYNC\",stage=\"applied_delta\"}",
+          "legendFormat": "Шаг с лимитами",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "SQS_SYNC · Вход и обработка",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(sqs_jobs_sent_total{queue_name=\"SQS_SYNC\"}[1m]))",
+          "legendFormat": "Поступило в секунду",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(faas_service_seconds_count{queue_name=\"SQS_SYNC\"}[1m]))",
+          "legendFormat": "Завершено в секунду",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "SQS_SYNC · Реплики",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "scale_adapter_decision{queue_name=\"SQS_SYNC\",stage=\"target\"}",
+          "legendFormat": "Цель модели",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "kube_deployment_status_replicas_available{namespace=\"openfaas-fn\",deployment=\"faas-s\"}",
+          "legendFormat": "Доступно",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "kube_deployment_spec_replicas{namespace=\"openfaas-fn\",deployment=\"faas-s\"}",
+          "legendFormat": "Запрошено",
+          "range": true
+        }
+      ]
+    },
+    {
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -83,9 +437,9 @@
       },
       "gridPos": {
         "h": 9,
-        "w": 8,
+        "w": 24,
         "x": 0,
-        "y": 0
+        "y": 24
       },
       "id": 1,
       "options": {
@@ -211,12 +565,12 @@
           "refId": "I"
         }
       ],
-      "title": "New panel",
+      "title": "Очереди, реплики и алерты",
       "type": "timeseries"
     }
   ],
   "preload": false,
-  "refresh": "",
+  "refresh": "10s",
   "schemaVersion": 42,
   "time": {
     "from": "now-1h",

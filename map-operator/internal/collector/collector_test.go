@@ -15,12 +15,13 @@ type fakeReader struct {
 	calls  atomic.Int32
 }
 
-func (f *fakeReader) GetQueueLength(_ context.Context) (int32, error) {
+func (f *fakeReader) GetQueueDepth(_ context.Context) (int32, int32, error) {
 	f.calls.Add(1)
-	return f.length, f.err
+	return f.length, 2, f.err
 }
 
 type fakeExporter struct {
+	inFlight    int32
 	mu          sync.Mutex
 	lengths     map[string]int32
 	timestamps  map[string]float64
@@ -39,6 +40,12 @@ func (f *fakeExporter) SetQueueLength(queueName string, length int32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lengths[queueName] = length
+}
+
+func (f *fakeExporter) SetInFlight(_ string, count int32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inFlight = count
 }
 
 func (f *fakeExporter) IncScrapeErrors(queueName string) {
@@ -65,6 +72,9 @@ func TestCollect_Success(t *testing.T) {
 
 	if got := exporter.lengths["SQS_GO"]; got != 42 {
 		t.Fatalf("SetQueueLength: expected 42, got %d", got)
+	}
+	if exporter.inFlight != 2 {
+		t.Fatalf("in flight: got %d", exporter.inFlight)
 	}
 	if got := exporter.timestamps["SQS_GO"]; got == 0 {
 		t.Fatal("SetLastScrapeTimestamp: expected non-zero timestamp")

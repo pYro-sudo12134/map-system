@@ -7,10 +7,15 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 )
 
 var (
@@ -66,16 +71,35 @@ func init() {
 	sqsClient = sqs.NewFromConfig(cfg, opts...)
 }
 
+var (
+	serviceTime = promauto.NewSummary(prometheus.SummaryOpts{
+		Name:        "faas_service_seconds",
+		Help:        "Processing time for acknowledged jobs",
+		ConstLabels: prometheus.Labels{"queue_name": "SQS_SYNC"},
+	})
+	queueWait = promauto.NewSummary(prometheus.SummaryOpts{
+		Name:        "faas_queue_wait_seconds",
+		Help:        "Time from SQS enqueue until worker receipt",
+		ConstLabels: prometheus.Labels{"queue_name": "SQS_SYNC"},
+	})
+	failedJobs = promauto.NewCounter(prometheus.CounterOpts{
+		Name:        "faas_job_errors_total",
+		Help:        "Jobs left for redelivery",
+		ConstLabels: prometheus.Labels{"queue_name": "SQS_SYNC"},
+	})
+)
+
 func ConsumeOnce(ctx context.Context) (bool, error) {
 	if sqsClient == nil || syncQueueURL == "" {
 		return false, fmt.Errorf("SQS is not configured (SQS_SYNC_QUEUE_URL unset and no client)")
 	}
 
 	out, err := sqsClient.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-		QueueUrl:            aws.String(syncQueueURL),
-		MaxNumberOfMessages: 1,
-		WaitTimeSeconds:     20,
-		VisibilityTimeout:   visibilityTimeout,
+		QueueUrl:                    aws.String(syncQueueURL),
+		MaxNumberOfMessages:         1,
+		MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameSentTimestamp},
+		WaitTimeSeconds:             20,
+		VisibilityTimeout:           visibilityTimeout,
 	})
 	if err != nil {
 		return false, fmt.Errorf("receive message: %w", err)
@@ -85,6 +109,16 @@ func ConsumeOnce(ctx context.Context) (bool, error) {
 	}
 
 	msg := out.Messages[0]
+	started := time.Now()
+	if sent, err := strconv.ParseInt(msg.Attributes["SentTimestamp"], 10, 64); err == nil && sent > 0 && sent <= started.UnixMilli() {
+		queueWait.Observe(started.Sub(time.UnixMilli(sent)).Seconds())
+	}
+	acknowledged := false
+	defer func() {
+		if !acknowledged {
+			failedJobs.Inc()
+		}
+	}()
 	body := aws.ToString(msg.Body)
 
 	log.Printf("Received sync message: %s", body)
@@ -114,6 +148,8 @@ func ConsumeOnce(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("delete message: %w", err)
 	}
 
+	acknowledged = true
+	serviceTime.Observe(time.Since(started).Seconds())
 	log.Printf("Sync completed, message deleted")
 	return true, nil
 }

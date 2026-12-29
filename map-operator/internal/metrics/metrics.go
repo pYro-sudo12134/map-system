@@ -6,6 +6,11 @@ import (
 )
 
 var (
+	InFlight = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "sqs_map_in_flight",
+		Help: "Messages received but not yet deleted",
+	}, []string{"queue_name"})
+
 	QueueLength = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "sqs_map_queue_length",

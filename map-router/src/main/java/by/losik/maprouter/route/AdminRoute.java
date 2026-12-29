@@ -3,6 +3,8 @@ package by.losik.maprouter.route;
 import by.losik.maprouter.exception.ForbiddenException;
 import by.losik.maprouter.exception.UnauthorizedException;
 import by.losik.maprouter.processor.AdminAuthProcessor;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.StringToClassMapItem;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -28,6 +30,7 @@ import org.springframework.stereotype.Component;
 public class AdminRoute extends RouteBuilder {
 
     private final AdminAuthProcessor adminAuthProcessor;
+    private final MeterRegistry registry;
 
     @Value("${aws.sqs.sync.name}")
     private String syncQueueName;
@@ -52,6 +55,7 @@ public class AdminRoute extends RouteBuilder {
 
     @Override
     public void configure() {
+        Counter sent = registry.counter("sqs.jobs.sent", "queue_name", "SQS_SYNC");
         onException(UnauthorizedException.class)
                 .handled(true)
                 .process(exchange -> {
@@ -88,6 +92,7 @@ public class AdminRoute extends RouteBuilder {
                 .setBody(constant("{\"sync_type\":\"full\"}"))
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .to("aws2-sqs:%s".formatted(syncQueueName))
+                .process(exchange -> sent.increment())
                 .process(this::handleFullSyncResponse);
 
         from("servlet:/v1/admin/sync/nodes?httpMethodRestrict=POST")
@@ -99,6 +104,7 @@ public class AdminRoute extends RouteBuilder {
                 .setBody(constant("{\"sync_type\":\"nodes\"}"))
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .to("aws2-sqs:%s".formatted(syncQueueName))
+                .process(exchange -> sent.increment())
                 .process(this::handleNodesSyncResponse);
 
         from("servlet:/v1/admin/sync/edges?httpMethodRestrict=POST")
@@ -110,6 +116,7 @@ public class AdminRoute extends RouteBuilder {
                 .setBody(constant("{\"sync_type\":\"edges\"}"))
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .to("aws2-sqs:%s".formatted(syncQueueName))
+                .process(exchange -> sent.increment())
                 .process(this::handleEdgesSyncResponse);
     }
 

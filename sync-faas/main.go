@@ -6,9 +6,17 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
+	metrics := http.NewServeMux()
+	metrics.Handle("/metrics", promhttp.Handler())
+	go func() {
+		log.Fatal(http.ListenAndServe(":9091", metrics))
+	}()
+
 	go func() {
 		for {
 			if _, err := ConsumeOnce(context.Background()); err != nil {

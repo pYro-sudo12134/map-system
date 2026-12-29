@@ -1,0 +1,61 @@
+name: Train scale policies offline
+on:
+  workflow_dispatch:
+    inputs:
+      traces_artifact:
+        description: "Optional artifact name from the supplied run containing traces.json"
+        type: string
+      traces_run:
+        description: "Workflow run ID for the traces artifact"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r scale-adapter/models/requirements.txt
+      - uses: actions/download-artifact@v4
+        if: inputs.traces_artifact != ''
+        with:
+          name: ${{ inputs.traces_artifact }}
+          run-id: ${{ inputs.traces_run }}
+          github-token: ${{ github.token }}
+          path: scale-adapter/build/traces
+      - name: Train and validate exports
+        working-directory: scale-adapter
+        env:
+          TRACES: ${{ inputs.traces_artifact }}
+        run: |
+          if [[ -n "$TRACES" ]]; then
+            python models/train.py --traces build/traces/traces.json
+          else
+            python models/train.py
+          fi
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Publish versioned pair
+        id: image
+        uses: docker/build-push-action@v5
+        with:
+          context: scale-adapter/build/models
+          file: scale-adapter/models/Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/scale-models:${{ github.run_id }}-${{ github.run_attempt }}
+  adapter:
+    needs: train
+    uses: ./.github/workflows/deploy-scale.yaml
+    with:
+      models_image: ${{ needs.train.outputs.digest }}
+    secrets: inherit

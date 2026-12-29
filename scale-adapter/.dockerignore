@@ -1,0 +1,4 @@
+build/
+models/
+__pycache__/
+*.exe

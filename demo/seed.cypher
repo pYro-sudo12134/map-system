@@ -17,3 +17,26 @@ SET second += {distance: 39.0, road_type: 'highway', max_speed: 90, gradient: 0.
 MERGE (center)-[third:ROAD {id: 'demo-center-fuel'}]->(fuel)
 SET third += {distance: 0.2, road_type: 'local', max_speed: 40, gradient: 0.0}
 RETURN station.name, center.name, airport.name, fuel.name;
+
+// Additional routes branch off the original demo and keep its airport route intact.
+UNWIND [
+  {id: 'demo-museum', name: 'history museum', type: 'museum', lat: 53.9200, lon: 27.5980},
+  {id: 'demo-riverside-park', name: 'riverside park', type: 'park', lat: 53.9320, lon: 27.6500},
+  {id: 'demo-university', name: 'university', type: 'university', lat: 53.9320, lon: 27.5600},
+  {id: 'demo-cargo-terminal', name: 'cargo terminal', type: 'terminal', lat: 53.9250, lon: 27.9550}
+] AS point
+MERGE (node:Node {id: point.id})
+SET node += point;
+
+UNWIND [
+  {id: 'demo-station-museum', from: 'demo-station', to: 'demo-museum', distance: 6.0, road_type: 'local', max_speed: 50},
+  {id: 'demo-museum-park', from: 'demo-museum', to: 'demo-riverside-park', distance: 4.2, road_type: 'local', max_speed: 40},
+  {id: 'demo-park-university', from: 'demo-riverside-park', to: 'demo-university', distance: 7.0, road_type: 'local', max_speed: 50},
+  {id: 'demo-university-center', from: 'demo-university', to: 'demo-center', distance: 4.6, road_type: 'local', max_speed: 50},
+  {id: 'demo-park-terminal', from: 'demo-riverside-park', to: 'demo-cargo-terminal', distance: 26.0, road_type: 'highway', max_speed: 90},
+  {id: 'demo-terminal-airport', from: 'demo-cargo-terminal', to: 'demo-airport', distance: 8.0, road_type: 'local', max_speed: 60}
+] AS link
+MATCH (source:Node {id: link.from}), (destination:Node {id: link.to})
+MERGE (source)-[road:ROAD {id: link.id}]->(destination)
+SET road += {distance: link.distance, road_type: link.road_type, max_speed: link.max_speed, gradient: 0.0}
+RETURN count(road) AS additional_roads;
