@@ -37,4 +37,6 @@ python models/train.py --traces build/traces.json
 
 ## Публикация
 
-Ручной workflow `train-scale-models.yaml` публикует пару и передаёт digest в `deploy-scale.yaml`. Для повторных сборок адаптера по push укажите в переменной репозитория `SCALE_MODELS_IMAGE` полное имя опубликованного образа с `@sha256:…`. При локальной загрузке в Kubernetes задайте точный тег образа адаптера в Deployment.
+Ручной workflow `train-scale-models.yaml` публикует пару и вызывает `deploy-scale.yaml` с digest этой сборки. После успешной сборки и проверки адаптера на `master` эта пара получает тег `scale-models:latest`.
+
+При обычном push адаптер фиксирует digest образа `scale-models:latest` перед сборкой. Для явного закрепления версии задайте `SCALE_MODELS_IMAGE` в переменных репозитория или передайте `models_image` при ручном запуске адаптера. Оба значения принимают полное имя образа с `@sha256:…`. При локальной загрузке в Kubernetes задайте точный тег образа адаптера в Deployment.

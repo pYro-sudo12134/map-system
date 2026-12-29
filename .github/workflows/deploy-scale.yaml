@@ -17,7 +17,7 @@ on:
         required: true
   workflow_call:
     inputs:
-      models_image:
+      models_digest:
         type: string
         required: true
 
@@ -54,6 +54,7 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     env:
+      MODELS_DIGEST: ${{ inputs.models_digest }}
       MODELS_IMAGE: ${{ inputs.models_image || vars.SCALE_MODELS_IMAGE }}
     steps:
       - name: Checkout code
@@ -80,11 +81,15 @@ jobs:
 
       - name: Resolve the model bundle
         run: |
-          if [[ "$MODELS_IMAGE" == sha256:* ]]; then
-            MODELS_IMAGE="$DOCKER_USERNAME/scale-models@$MODELS_IMAGE"
+          repository="$DOCKER_USERNAME/scale-models"
+          if [[ -n "$MODELS_DIGEST" ]]; then
+            MODELS_IMAGE="$repository@$MODELS_DIGEST"
+          elif [[ -z "$MODELS_IMAGE" ]]; then
+            digest=$(docker buildx imagetools inspect "$repository:latest" --format '{{json .Manifest}}' | jq -er '.digest')
+            MODELS_IMAGE="$repository@$digest"
           fi
           if [[ ! "$MODELS_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
-            echo "Set SCALE_MODELS_IMAGE to the published model reference with its digest."
+            echo "Expected a model image pinned by digest."
             exit 1
           fi
           echo "MODELS_IMAGE=$MODELS_IMAGE" >> "$GITHUB_ENV"
@@ -100,3 +105,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Promote the validated model pair
+        if: inputs.models_digest != '' && github.ref == 'refs/heads/master'
+        run: |
+          docker buildx imagetools create --tag "$DOCKER_USERNAME/scale-models:latest" "$MODELS_IMAGE"

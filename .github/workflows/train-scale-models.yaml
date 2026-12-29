@@ -57,5 +57,5 @@ jobs:
     needs: train
     uses: ./.github/workflows/deploy-scale.yaml
     with:
-      models_image: ${{ needs.train.outputs.digest }}
+      models_digest: ${{ needs.train.outputs.digest }}
     secrets: inherit
